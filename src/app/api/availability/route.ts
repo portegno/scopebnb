@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { listBlocks } from "@/lib/admin/blocks";
 import { ymdSpan } from "@/lib/dates";
-import { HOLD_MS } from "@/lib/bookings/hold";
+import { HOLD_MS, REQUEST_HOLD_MS } from "@/lib/bookings/hold";
+import { paypalConfigured } from "@/lib/paypal/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,9 +16,12 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const [bookingsSnap, blocks] = await Promise.all([adminDb.collection("bookings").get(), listBlocks()]);
 
-  // An unpaid booking (status "requested") only holds its nights for the payment
-  // window (HOLD_MS); after that an abandoned checkout stops blocking the
-  // calendar. Paid bookings (confirmed/captured/delivered) always hold theirs.
+  // How long an unpaid "requested" booking keeps blocking the calendar. With
+  // online payment on, it's a mid-checkout seat hold (HOLD_MS, 10 min); with
+  // payment off, every booking is a request the admin confirms out of band, so
+  // hold it far longer (REQUEST_HOLD_MS, 24h) rather than reopening the night
+  // after 10 minutes. Paid/confirmed bookings always hold their nights.
+  const holdMs = paypalConfigured() ? HOLD_MS : REQUEST_HOLD_MS;
   const now = Date.now();
 
   const dates = new Set<string>();
@@ -27,8 +31,8 @@ export async function GET() {
 
     const settled = !!d.payment || d.status !== "requested";
     const createdMs = typeof d.createdAt?.toMillis === "function" ? d.createdAt.toMillis() : 0;
-    const withinHold = createdMs > 0 && now - createdMs < HOLD_MS;
-    if (!settled && !withinHold) return; // abandoned unpaid request: free the nights
+    const withinHold = createdMs > 0 && now - createdMs < holdMs;
+    if (!settled && !withinHold) return; // abandoned unpaid request past its hold: free the nights
 
     // Multi-night stays (e.g. the 7-night remote week) block every night in
     // their span, not just the start date.

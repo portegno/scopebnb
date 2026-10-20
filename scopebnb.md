@@ -61,6 +61,13 @@ src/lib/            firebase, paypal, email, newsletter, bookings, pricing, seo,
 - **Estado actual: pagos APAGADOS en prod** (modo request: "Confirm booking" →
   el admin cobra por fuera). `paymentsOn = !!NEXT_PUBLIC_PAYPAL_CLIENT_ID`. Se
   prenden agregando las 3 vars a `apphosting.yaml` (el bloque está comentado ahí).
+- **Hold de la reserva en el calendario** (`/api/availability`): una reserva sin
+  pagar (`status: "requested"`) retiene sus noches un tiempo y después se libera.
+  La ventana depende del modo (`paypalConfigured()`): con pagos ON = 10 min (hold
+  de checkout tipo butaca); con pagos OFF = **24h** (`REQUEST_HOLD_MS`), porque es
+  un pedido que el admin confirma por fuera. Una reserva confirmada/pagada retiene
+  sus noches para siempre. Para retenerla más allá de las 24h sin pagar: el admin
+  confirma la orden (status ≠ requested) o bloquea las noches a mano.
 - **Requiere cuenta PayPal Business** (se puede como sole proprietor, sin empresa).
   Pendiente: crear app LIVE, cargar client id + secret, `PAYPAL_ENV=live`, deploy,
   compra de control. Ver memoria `scopebnb-payments`.
