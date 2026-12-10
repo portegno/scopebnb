@@ -43,5 +43,12 @@ service cloud.firestore {
     match /newsletterCampaigns/{id} {
       allow read, write: if false;
     }
+
+    // Prospecting ("Oportunidades"): opportunities, their email threads, drafts
+    // and activity are read and written only via the Admin SDK (the /admin UI
+    // and the authenticated bot API). No direct client access.
+    match /opportunities/{doc=**} {
+      allow read, write: if false;
+    }
   }
 }

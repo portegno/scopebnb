@@ -16,6 +16,8 @@ export const PERMISSIONS = [
   "tickets.respond", // reserved
   "blog.manage",
   "newsletter.manage",
+  "prospecting.view",
+  "prospecting.manage",
   "team.manage",
 ] as const;
 
@@ -38,6 +40,8 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "tickets.respond": "Respond to tickets",
   "blog.manage": "Write & publish blog posts",
   "newsletter.manage": "See the newsletter subscribers",
+  "prospecting.view": "View prospecting opportunities",
+  "prospecting.manage": "Manage opportunities, drafts & stages",
   "team.manage": "Manage team & permission bundles",
 };
 
@@ -48,5 +52,6 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
   { label: "Insights", permissions: ["stats.view", "customers.view", "revenue.view"] },
   { label: "Support (coming soon)", permissions: ["tickets.view", "tickets.respond"] },
   { label: "Content", permissions: ["blog.manage", "newsletter.manage"] },
+  { label: "Prospecting", permissions: ["prospecting.view", "prospecting.manage"] },
   { label: "Administration", permissions: ["team.manage"] },
 ];

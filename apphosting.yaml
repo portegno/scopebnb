@@ -58,6 +58,32 @@ env:
     availability:
       - RUNTIME
 
+  # Bearer token for the prospecting bot (GROK agent) -> /api/prospecting/*.
+  # Create it with: firebase apphosting:secrets:set PROSPECTING_BOT_TOKEN
+  - variable: PROSPECTING_BOT_TOKEN
+    secret: PROSPECTING_BOT_TOKEN
+    availability:
+      - RUNTIME
+
+  # Prospecting Gmail (read + send). The site acts as this mailbox via a service
+  # account with domain-wide delegation. GMAIL_SA_KEY is the SA JSON secret:
+  #   firebase apphosting:secrets:set GMAIL_SA_KEY
+  - variable: GMAIL_DELEGATED_USER
+    value: veronica@scopeinbortle1.com
+    availability:
+      - RUNTIME
+  - variable: GMAIL_SA_KEY
+    secret: GMAIL_SA_KEY
+    availability:
+      - RUNTIME
+
+  # Shared secret for the periodic Gmail sync trigger (Cloud Scheduler).
+  #   firebase apphosting:secrets:set PROSPECTING_SYNC_SECRET
+  - variable: PROSPECTING_SYNC_SECRET
+    secret: PROSPECTING_SYNC_SECRET
+    availability:
+      - RUNTIME
+
   # Comma-separated super-admin Google account emails (not a secret). Super
   # admins always have ALL permissions and can manage the team & bundles; they
   # can't be locked out. Everyone else gets access via the adminUsers collection.
