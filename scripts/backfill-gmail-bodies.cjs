@@ -29,21 +29,42 @@ const jwt = new JWT({
   subject: SUBJECT,
 });
 
+// Legible body extraction — kept in sync with src/lib/prospecting/emailBody.ts
+// (paragraph breaks from HTML block tags, entity decoding, whitespace cleanup).
 const b64urlDecode = (s) => Buffer.from((s || "").replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
-
-// Walk a Gmail payload tree; prefer text/plain, fall back to a crude text/html strip.
+const NAMED = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&apos;": "'", "&mdash;": "-", "&ndash;": "-", "&hellip;": "...", "&rsquo;": "'", "&lsquo;": "'", "&ldquo;": '"', "&rdquo;": '"' };
+const cp = (n) => { try { return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ""; } catch { return ""; } };
+function decodeEntities(s) {
+  return s.replace(/&#x([0-9a-fA-F]+);/g, (_, h) => cp(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => cp(parseInt(d, 10)))
+    .replace(/&[a-zA-Z]+;|&#39;/g, (m) => NAMED[m] ?? m);
+}
+function htmlToText(html) {
+  let t = html.replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "\n• ")
+    .replace(/<\/(td|th)>/gi, "\t")
+    .replace(/<\/(p|div|tr|li|h[1-6]|blockquote|table|ul|ol|section|article|header|footer)>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
+  return decodeEntities(t).replace(/[ \t]+/g, " ");
+}
+function normalize(text) {
+  return text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/[ \t]+$/g, "")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function findPart(part, mime) {
+  if (!part) return null;
+  if (part.mimeType === mime && part.body?.data) return b64urlDecode(part.body.data);
+  for (const p of part.parts || []) { const f = findPart(p, mime); if (f) return f; }
+  return null;
+}
 function extractBody(payload) {
   if (!payload) return null;
-  let plain = null, html = null;
-  const walk = (p) => {
-    if (!p) return;
-    if (p.mimeType === "text/plain" && p.body?.data && !plain) plain = b64urlDecode(p.body.data);
-    else if (p.mimeType === "text/html" && p.body?.data && !html) html = b64urlDecode(p.body.data);
-    (p.parts || []).forEach(walk);
-  };
-  walk(payload);
-  if (plain) return plain.trim();
-  if (html) return html.replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
+  const plain = findPart(payload, "text/plain");
+  if (plain && plain.trim()) return normalize(plain);
+  const html = findPart(payload, "text/html");
+  if (html && html.trim()) return normalize(htmlToText(html));
+  if (payload.body?.data) return normalize(b64urlDecode(payload.body.data));
   return null;
 }
 const headerOf = (payload, name) =>

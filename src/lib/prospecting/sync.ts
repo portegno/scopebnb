@@ -3,6 +3,7 @@ import "server-only";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { gmailGet } from "./gmail";
+import { extractEmailBody } from "./emailBody";
 import { createOpportunity, syncMessages, type IncomingMessage } from "./store";
 
 /**
@@ -49,20 +50,6 @@ function allAddrs(v: string | null): string[] {
     .filter(Boolean);
 }
 
-/** Decode the first text/plain part (base64url) walking the MIME tree. */
-function extractBody(part: GmailPart | undefined): string | null {
-  if (!part) return null;
-  if (part.mimeType === "text/plain" && part.body?.data) {
-    return Buffer.from(part.body.data, "base64").toString("utf8");
-  }
-  for (const p of part.parts ?? []) {
-    const found = extractBody(p);
-    if (found) return found;
-  }
-  // Fall back to any body data (e.g. a lone text/html) if no text/plain.
-  if (part.body?.data) return Buffer.from(part.body.data, "base64").toString("utf8");
-  return null;
-}
 
 function isBounce(from: string | null, subject: string | null, contentType: string | null): boolean {
   const f = (from ?? "").toLowerCase();
@@ -94,7 +81,7 @@ function parseMessage(msg: GmailMessage, selfEmail: string): ParsedMessage {
   const contentType = header(headers, "Content-Type");
   const direction: "in" | "out" = from === selfEmail.toLowerCase() ? "out" : "in";
   const sentAt = msg.internalDate ? Number(msg.internalDate) : undefined;
-  const body = extractBody(msg.payload);
+  const body = extractEmailBody(msg.payload);
 
   return {
     gmailMessageId: msg.id,
