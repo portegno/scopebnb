@@ -137,6 +137,15 @@ curl -s -X POST "https://scopebnb.com/api/prospecting/opportunities/$ID/drafts" 
 Edit a pending draft: `PATCH /api/prospecting/opportunities/:id/drafts/:draftId`
 with `{ "subject"?, "body"? }`.
 
+Discard a draft (soft): `DELETE /api/prospecting/opportunities/:id/drafts/:draftId`
+— use it to clean up a first-contact draft you've superseded with an autonomous send.
+
+```bash
+curl -s -X DELETE "https://scopebnb.com/api/prospecting/opportunities/$ID/drafts/$DRAFT_ID" \
+  -H "Authorization: Bearer $TOKEN"
+# -> { "draft": { ..., "status": "discarded" } }
+```
+
 ## 7. Send campaign mail autonomously — `POST /api/prospecting/opportunities/:id/send`
 
 Sends a predefined campaign message (first contact / bump) as the mailbox,
