@@ -219,7 +219,9 @@ export async function createOpportunity(input: CreateOpportunityInput, author: A
   await ref.set({
     stage,
     clubName: input.clubName ?? null,
-    nameConfirmed: !!input.nameConfirmed,
+    // A provided club name counts as confirmed unless the caller says otherwise,
+    // so bot-created fichas aren't all flagged "name not verified".
+    nameConfirmed: input.nameConfirmed ?? !!input.clubName?.trim(),
     nameSource: input.nameSource ?? null,
     nameHints: input.nameHints ?? null,
     country: input.country ?? null,
