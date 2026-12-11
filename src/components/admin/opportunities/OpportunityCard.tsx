@@ -65,7 +65,7 @@ export function OpportunityCard({
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {opp.awaitingUs ? (
-          <Flag tone="amber" title="They wrote last and we haven't replied">TE ESPERAN</Flag>
+          <Flag tone="amber" title="They replied and we haven't responded">Waiting for response</Flag>
         ) : opp.lastMessageDirection === "out" ? (
           <span className="text-[10px] uppercase tracking-wider text-slate-400">awaiting their reply</span>
         ) : null}

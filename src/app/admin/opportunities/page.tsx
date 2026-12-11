@@ -27,6 +27,8 @@ const ARCHIVE_AFTER_DAYS = 31;
  * hidden from the board, but still found by the search box or a filter chip.
  */
 function isArchived(o: Opportunity): boolean {
+  // Never hide a ficha that's waiting on our response, however old.
+  if (o.awaitingUs) return false;
   // A dead bounce (bounced, no human reply) is archived straight away — off the
   // board, out of the No chance column, still found by search.
   if (o.hasBounce && o.emailsReceived === 0) return true;
@@ -268,7 +270,7 @@ export default function AdminOpportunities() {
               placeholder="Search club, person or email…"
               className={`${ctrl} w-60`}
             />
-            <FilterChip on={fAwaiting} onClick={() => setFAwaiting((v) => !v)}>Awaiting us</FilterChip>
+            <FilterChip on={fAwaiting} onClick={() => setFAwaiting((v) => !v)}>Waiting for response</FilterChip>
             <FilterChip on={fDraft} onClick={() => setFDraft((v) => !v)}>With draft</FilterChip>
             <FilterChip on={fBounced} onClick={() => setFBounced((v) => !v)}>Bounced</FilterChip>
             <span className="text-xs text-slate-400">{filtered.length} of {opps.length}</span>
@@ -405,7 +407,7 @@ function ListView({ opps, onOpen }: { opps: Opportunity[]; onOpen: (o: Opportuni
               <td className="px-3 py-2.5 align-top text-slate-600">{daysSince(o) ?? "—"}d</td>
               <td className="px-3 py-2.5 align-top">
                 <div className="flex flex-wrap gap-1">
-                  {o.awaitingUs && <span className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700">TE ESPERAN</span>}
+                  {o.awaitingUs && <span className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700">Waiting for response</span>}
                   {o.pendingDraftsCount > 0 && <span className="rounded-[4px] bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-700">{o.pendingDraftsCount} unsent</span>}
                   {o.hasBounce && <span className="rounded-[4px] bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-700">bounced</span>}
                 </div>
