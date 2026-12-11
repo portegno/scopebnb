@@ -40,7 +40,8 @@ export function OrderDetailModal({
   const b = booking;
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-surface-2/40 p-4 sm:p-6"
+      className="fixed inset-y-0 right-0 z-[70] flex items-center justify-center bg-slate-900/30 p-4 sm:p-6"
+      style={{ left: "var(--admin-sidebar, 0px)" }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"

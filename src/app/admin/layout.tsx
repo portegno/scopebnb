@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth, signOut } from "@/lib/firebase/useAuth";
@@ -83,7 +83,10 @@ function Shell({ children }: { children: ReactNode }) {
   const items = NAV.filter((n) => can(n.perm));
 
   return (
-    <div className="flex min-h-screen bg-slate-200 text-slate-700">
+    <div
+      className="flex min-h-screen bg-slate-200 text-slate-700"
+      style={{ "--admin-sidebar": collapsed ? "0px" : "15rem" } as CSSProperties}
+    >
       {collapsed && (
         <button
           type="button"
