@@ -584,10 +584,13 @@ export async function discardDraft(id: string, draftId: string, author: Author):
   const draftRef = ref.collection("drafts").doc(draftId);
   const snap = await draftRef.get();
   if (!snap.exists) return null;
-  await draftRef.update({ status: "discarded" });
+  // Hard-delete: a discarded draft is gone, not kept as a card in the thread.
+  // The activity log still records that it was discarded.
+  const data = snap.data() ?? {};
+  await draftRef.delete();
   await logActivity(ref, "draft_discarded", author, { draftId });
   await recompute(ref);
-  return serializeDraft(draftId, (await draftRef.get()).data() ?? {});
+  return serializeDraft(draftId, data);
 }
 
 /**
