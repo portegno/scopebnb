@@ -19,6 +19,19 @@ function sortForColumn(a: Opportunity, b: Opportunity): number {
   return (daysSince(b) ?? -1) - (daysSince(a) ?? -1);
 }
 
+/** How long a dead-ish card stays on the board before it's archived. */
+const ARCHIVE_AFTER_DAYS = 31;
+/**
+ * On the board we only keep the last month of the "not happening" columns
+ * (COLD / NO CHANCE): a card with no activity in the last month is archived —
+ * hidden from the board, but still found by the search box or a filter chip.
+ */
+function isArchived(o: Opportunity): boolean {
+  if (o.stage !== "cold" && o.stage !== "no_chance") return false;
+  const d = daysSince(o);
+  return d === null || d > ARCHIVE_AFTER_DAYS;
+}
+
 export default function AdminOpportunities() {
   const { user } = useAuth();
   const { can } = useAdminMe();
@@ -97,12 +110,26 @@ export default function AdminOpportunities() {
     });
   }, [opps, search, fAwaiting, fDraft, fBounced]);
 
+  // A search term or any filter chip reveals archived cards; the pristine board hides them.
+  const hasFilter = search.trim() !== "" || fAwaiting || fDraft || fBounced;
+
   const byStage = useMemo(() => {
     const map: Record<Stage, Opportunity[]> = { new: [], no_chance: [], cold: [], likely: [], won: [] };
-    for (const o of filtered) map[o.stage].push(o);
+    for (const o of filtered) {
+      if (!hasFilter && isArchived(o)) continue;
+      map[o.stage].push(o);
+    }
     for (const s of STAGES) map[s].sort(sortForColumn);
     return map;
-  }, [filtered]);
+  }, [filtered, hasFilter]);
+
+  // Count hidden-from-board cards per stage, to hint that they exist.
+  const archivedByStage = useMemo(() => {
+    const m: Record<Stage, number> = { new: 0, no_chance: 0, cold: 0, likely: 0, won: 0 };
+    if (hasFilter) return m;
+    for (const o of opps) if (isArchived(o)) m[o.stage] += 1;
+    return m;
+  }, [opps, hasFilter]);
 
   const moveTo = useCallback(
     async (id: string, to: Stage) => {
@@ -212,6 +239,11 @@ export default function AdminOpportunities() {
             <FilterChip on={fDraft} onClick={() => setFDraft((v) => !v)}>With draft</FilterChip>
             <FilterChip on={fBounced} onClick={() => setFBounced((v) => !v)}>Bounced</FilterChip>
             <span className="text-xs text-slate-400">{filtered.length} of {opps.length}</span>
+            {view === "board" && !hasFilter && archivedByStage.cold + archivedByStage.no_chance > 0 && (
+              <span className="text-xs text-slate-400">
+                · board shows the last month of COLD / NO CHANCE; {archivedByStage.cold + archivedByStage.no_chance} older are archived — search to include them
+              </span>
+            )}
           </div>
 
           {view === "board" ? (
@@ -237,7 +269,17 @@ export default function AdminOpportunities() {
                 >
                   <div className="mb-2 flex items-center justify-between px-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{STAGE_LABEL[s]}</span>
-                    <span className="rounded-[4px] bg-slate-200 px-1.5 text-xs font-medium text-slate-600">{byStage[s].length}</span>
+                    <div className="flex items-center gap-1.5">
+                      {archivedByStage[s] > 0 && (
+                        <span
+                          className="text-[10px] text-slate-400"
+                          title={`${archivedByStage[s]} with no activity in the last month are archived (hidden from the board). Search to see them.`}
+                        >
+                          +{archivedByStage[s]} archived
+                        </span>
+                      )}
+                      <span className="rounded-[4px] bg-slate-200 px-1.5 text-xs font-medium text-slate-600">{byStage[s].length}</span>
+                    </div>
                   </div>
                   <div className="flex flex-1 flex-col gap-2">
                     {byStage[s].map((o) => (
