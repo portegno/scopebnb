@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth, signOut } from "@/lib/firebase/useAuth";
@@ -57,6 +57,17 @@ function Shell({ children }: { children: ReactNode }) {
   const { loading, denied, can } = useAdminMe();
   const pathname = usePathname();
 
+  // Collapsible sidebar: when collapsed the content (board, modals) gets the full
+  // width and centers on the viewport. Persisted so it stays how you left it.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    setCollapsed(localStorage.getItem("admin.sidebarCollapsed") === "1");
+  }, []);
+  const setCollapse = (v: boolean) => {
+    setCollapsed(v);
+    localStorage.setItem("admin.sidebarCollapsed", v ? "1" : "0");
+  };
+
   if (loading) return <Centered>Loading…</Centered>;
   if (denied) {
     return (
@@ -73,12 +84,32 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-slate-200 text-slate-700">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-white/10 bg-surface-2">
+      {collapsed && (
+        <button
+          type="button"
+          onClick={() => setCollapse(false)}
+          aria-label="Expand menu"
+          className="fixed left-3 top-3 z-50 flex h-9 w-9 items-center justify-center rounded-[4px] bg-surface-2 text-base text-white/70 shadow-lg ring-1 ring-white/10 hover:text-white"
+        >
+          ☰
+        </button>
+      )}
+      <aside
+        className={`${collapsed ? "hidden" : "flex"} w-60 shrink-0 flex-col border-r border-white/10 bg-surface-2`}
+      >
         <div className="flex h-16 items-center gap-2 border-b border-white/10 px-5">
           <Wordmark gradientId="sbGradAdmin" className="h-6 w-auto" />
           <span className="rounded-[4px] bg-gradient-to-r from-accent to-accent-2 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
             Admin
           </span>
+          <button
+            type="button"
+            onClick={() => setCollapse(true)}
+            aria-label="Collapse menu"
+            className="ml-auto flex h-7 w-7 items-center justify-center rounded-[4px] text-white/50 hover:bg-white/5 hover:text-white"
+          >
+            «
+          </button>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
