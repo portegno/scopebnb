@@ -7,7 +7,7 @@ import { useAdminMe } from "@/components/admin/AdminMeContext";
 import { OpportunityCard } from "@/components/admin/opportunities/OpportunityCard";
 import { OpportunityDetailModal } from "@/components/admin/opportunities/OpportunityDetailModal";
 import { clubTitle, daysSince, fmtDate, primaryContact } from "@/components/admin/opportunities/format";
-import { STAGES, STAGE_LABEL } from "@/lib/prospecting/stages";
+import { STAGE_LABEL } from "@/lib/prospecting/stages";
 import type { Opportunity, Stage } from "@/lib/prospecting/types";
 
 const ctrl =
@@ -32,6 +32,31 @@ function isArchived(o: Opportunity): boolean {
   return d === null || d > ARCHIVE_AFTER_DAYS;
 }
 
+function isToday(s: { seconds: number } | null): boolean {
+  if (!s) return false;
+  const d = new Date(s.seconds * 1000);
+  const n = new Date();
+  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+}
+
+/** A ficha whose last message is an outbound we sent today (campaign first touch / bump). */
+function sentToday(o: Opportunity): boolean {
+  return o.lastMessageDirection === "out" && isToday(o.lastMessageAt);
+}
+
+/**
+ * Board columns. "Sent today" replaces the old "New, not sent" column (empty now
+ * that the bot sends autonomously): it surfaces today's outbound, pulled out of
+ * its stage column for the day. The rest are real stages (drop targets).
+ */
+const BOARD_COLUMNS: { key: string; label: string; stage: Stage | null }[] = [
+  { key: "sent_today", label: "Sent today", stage: null },
+  { key: "no_chance", label: STAGE_LABEL.no_chance, stage: "no_chance" },
+  { key: "cold", label: STAGE_LABEL.cold, stage: "cold" },
+  { key: "likely", label: STAGE_LABEL.likely, stage: "likely" },
+  { key: "won", label: STAGE_LABEL.won, stage: "won" },
+];
+
 export default function AdminOpportunities() {
   const { user } = useAuth();
   const { can } = useAdminMe();
@@ -43,7 +68,7 @@ export default function AdminOpportunities() {
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const [view, setView] = useState<"board" | "list">("board");
   const [dragId, setDragId] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState<Stage | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [fAwaiting, setFAwaiting] = useState(false);
@@ -113,13 +138,18 @@ export default function AdminOpportunities() {
   // A search term or any filter chip reveals archived cards; the pristine board hides them.
   const hasFilter = search.trim() !== "" || fAwaiting || fDraft || fBounced;
 
-  const byStage = useMemo(() => {
-    const map: Record<Stage, Opportunity[]> = { new: [], no_chance: [], cold: [], likely: [], won: [] };
+  const byColumn = useMemo(() => {
+    const map: Record<string, Opportunity[]> = { sent_today: [], no_chance: [], cold: [], likely: [], won: [] };
     for (const o of filtered) {
+      // Today's outbound (and any stray not-yet-sent "new") goes to "Sent today".
+      if (sentToday(o) || o.stage === "new") {
+        map.sent_today.push(o);
+        continue;
+      }
       if (!hasFilter && isArchived(o)) continue;
-      map[o.stage].push(o);
+      map[o.stage]?.push(o);
     }
-    for (const s of STAGES) map[s].sort(sortForColumn);
+    for (const key of Object.keys(map)) map[key].sort(sortForColumn);
     return map;
   }, [filtered, hasFilter]);
 
@@ -248,41 +278,51 @@ export default function AdminOpportunities() {
 
           {view === "board" ? (
             <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-5">
-              {STAGES.map((s) => (
+              {BOARD_COLUMNS.map((col) => {
+                const archived = col.stage === "cold" || col.stage === "no_chance" ? archivedByStage[col.stage] : 0;
+                return (
                 <div
-                  key={s}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOver(s);
-                  }}
-                  onDragLeave={() => setDragOver((d) => (d === s ? null : d))}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const id = e.dataTransfer.getData("text/plain") || dragId;
-                    setDragOver(null);
-                    setDragId(null);
-                    if (id) moveTo(id, s);
-                  }}
+                  key={col.key}
+                  onDragOver={
+                    col.stage
+                      ? (e) => {
+                          e.preventDefault();
+                          setDragOver(col.key);
+                        }
+                      : undefined
+                  }
+                  onDragLeave={col.stage ? () => setDragOver((d) => (d === col.key ? null : d)) : undefined}
+                  onDrop={
+                    col.stage
+                      ? (e) => {
+                          e.preventDefault();
+                          const id = e.dataTransfer.getData("text/plain") || dragId;
+                          setDragOver(null);
+                          setDragId(null);
+                          if (id && col.stage) moveTo(id, col.stage);
+                        }
+                      : undefined
+                  }
                   className={`flex min-h-[60vh] flex-col rounded-[4px] border bg-slate-100/70 p-2 ${
-                    dragOver === s ? "border-accent ring-1 ring-accent" : "border-slate-200"
+                    dragOver === col.key ? "border-accent ring-1 ring-accent" : "border-slate-200"
                   }`}
                 >
                   <div className="mb-2 flex items-center justify-between px-1">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{STAGE_LABEL[s]}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{col.label}</span>
                     <div className="flex items-center gap-1.5">
-                      {archivedByStage[s] > 0 && (
+                      {archived > 0 && (
                         <span
                           className="text-[10px] text-slate-400"
-                          title={`${archivedByStage[s]} with no activity in the last month are archived (hidden from the board). Search to see them.`}
+                          title={`${archived} with no activity in the last month are archived (hidden from the board). Search to see them.`}
                         >
-                          +{archivedByStage[s]} archived
+                          +{archived} archived
                         </span>
                       )}
-                      <span className="rounded-[4px] bg-slate-200 px-1.5 text-xs font-medium text-slate-600">{byStage[s].length}</span>
+                      <span className="rounded-[4px] bg-slate-200 px-1.5 text-xs font-medium text-slate-600">{byColumn[col.key].length}</span>
                     </div>
                   </div>
                   <div className="flex flex-1 flex-col gap-2">
-                    {byStage[s].map((o) => (
+                    {byColumn[col.key].map((o) => (
                       <OpportunityCard
                         key={o.id}
                         opp={o}
@@ -294,10 +334,11 @@ export default function AdminOpportunities() {
                         }}
                       />
                     ))}
-                    {byStage[s].length === 0 && <p className="px-1 py-6 text-center text-xs text-slate-400">Empty</p>}
+                    {byColumn[col.key].length === 0 && <p className="px-1 py-6 text-center text-xs text-slate-400">Empty</p>}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <ListView opps={filtered} onOpen={setSelected} />
