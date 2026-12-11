@@ -154,3 +154,24 @@ export async function sendReply(
   const sent = await gmailSend(raw, threadId);
   return { ...sent, to };
 }
+
+/**
+ * Send a first-contact / campaign message (predefined subject + body) as the
+ * mailbox. Unlike sendReply this does NOT prefix "Re:" and does not thread onto
+ * an inbound message — recipients are the opportunity's contactable people. If
+ * the opportunity already has a thread (e.g. a second campaign touch), the
+ * message is threaded into it.
+ */
+export async function sendCampaign(
+  detail: OpportunityDetail,
+  msg: { subject: string; body: string },
+): Promise<{ id: string; threadId: string; to: string[] }> {
+  const from = process.env.GMAIL_DELEGATED_USER as string;
+  const to = detail.contacts.filter((c) => !c.doNotContact && !c.isCustomer).map((c) => c.email).filter(Boolean);
+  if (to.length === 0) throw new GmailError(422, "No eligible recipient to send to");
+
+  const threadId = detail.threadIds[0] ?? detail.messages[detail.messages.length - 1]?.threadId ?? null;
+  const raw = buildRaw({ from, to, subject: msg.subject, body: msg.body });
+  const sent = await gmailSend(raw, threadId);
+  return { ...sent, to };
+}

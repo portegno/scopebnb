@@ -144,6 +144,8 @@ export type OpportunityFilters = {
   overdue?: boolean;
   /** Only opportunities with at least one pending (unsent) draft. */
   hasDraft?: boolean;
+  /** Only opportunities whose thread has at least one bounced message. */
+  bounced?: boolean;
   /** Only opportunities with at least this many days since the last contact. */
   minDaysSinceContact?: number;
   /** Free-text search over club name, people and emails. */

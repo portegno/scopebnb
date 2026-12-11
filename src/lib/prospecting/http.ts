@@ -17,6 +17,7 @@ export function parseFilters(req: Request): OpportunityFilters {
   if (p.get("awaiting") === "true") filters.awaiting = true;
   if (p.get("overdue") === "true") filters.overdue = true;
   if (p.get("hasDraft") === "true") filters.hasDraft = true;
+  if (p.get("bounced") === "true") filters.bounced = true;
   const minDays = p.get("minDaysSinceContact");
   if (minDays != null && !Number.isNaN(Number(minDays))) filters.minDaysSinceContact = Number(minDays);
   const q = p.get("q");

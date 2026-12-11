@@ -4,7 +4,7 @@ import { FieldValue, Timestamp, type DocumentData, type DocumentReference } from
 import { adminDb } from "@/lib/firebase/admin";
 import { isStage, type Stage } from "./stages";
 import { daysSinceContact } from "./rules";
-import { sendReply } from "./gmail";
+import { GmailError, sendCampaign, sendReply } from "./gmail";
 import type {
   Activity,
   ActivityType,
@@ -253,6 +253,156 @@ export async function createOpportunity(input: CreateOpportunityInput, author: A
   return serializeOpportunity(ref.id, snap.data() ?? {});
 }
 
+// ---------------------------------------------------------------------------
+// Deduplication + bulk create (bot prospecting cadence)
+// ---------------------------------------------------------------------------
+
+/**
+ * Free/public mail providers. A shared domain here (e.g. gmail.com, gmx.de) says
+ * nothing about two clubs being the same, so domain-matching ignores these — only
+ * a club's own custom domain is a dedupe signal.
+ */
+const FREE_EMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "yahoo.de", "hotmail.com",
+  "hotmail.co.uk", "outlook.com", "live.com", "msn.com", "icloud.com", "me.com", "aol.com",
+  "gmx.de", "gmx.net", "gmx.com", "gmx.at", "web.de", "t-online.de", "freenet.de", "mail.com",
+  "zoho.com", "proton.me", "protonmail.com", "free.fr", "orange.fr", "wanadoo.fr", "laposte.net",
+  "libero.it", "virgilio.it", "alice.it", "tin.it", "seznam.cz", "mailbox.org", "posteo.de",
+]);
+
+const normEmail = (e: string) => e.trim().toLowerCase();
+const normName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+function normDomain(d: string): string {
+  return d.trim().toLowerCase().replace(/^@/, "").replace(/^www\./, "").replace(/\/.*$/, "");
+}
+function hostFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const h = new URL(url.includes("://") ? url : `https://${url}`).hostname;
+    return normDomain(h);
+  } catch {
+    return null;
+  }
+}
+
+export type OppSummary = { id: string; stage: Stage; clubName: string | null };
+
+type OppIndex = {
+  byEmail: Map<string, OppSummary>;
+  byDomain: Map<string, OppSummary[]>;
+  byClubName: Map<string, OppSummary>;
+};
+
+/** Build lookup maps over every existing opportunity (one full-collection read). */
+async function buildOppIndex(): Promise<OppIndex> {
+  const opps = await listOpportunities();
+  const byEmail = new Map<string, OppSummary>();
+  const byDomain = new Map<string, OppSummary[]>();
+  const byClubName = new Map<string, OppSummary>();
+  const addDomain = (dom: string | null, sum: OppSummary) => {
+    if (!dom || FREE_EMAIL_DOMAINS.has(dom)) return;
+    const arr = byDomain.get(dom) ?? [];
+    arr.push(sum);
+    byDomain.set(dom, arr);
+  };
+  for (const o of opps) {
+    const sum: OppSummary = { id: o.id, stage: o.stage, clubName: o.clubName };
+    for (const c of o.contacts) {
+      const e = normEmail(c.email);
+      if (!e) continue;
+      if (!byEmail.has(e)) byEmail.set(e, sum);
+      addDomain(e.split("@")[1] ?? null, sum);
+    }
+    addDomain(hostFromUrl(o.website), sum);
+    if (o.clubName) {
+      const n = normName(o.clubName);
+      if (n && !byClubName.has(n)) byClubName.set(n, sum);
+    }
+  }
+  return { byEmail, byDomain, byClubName };
+}
+
+export type DuplicateQuery = { emails?: string[]; domains?: string[]; clubNames?: string[] };
+export type DuplicateResult = {
+  emails: Record<string, OppSummary | null>;
+  domains: Record<string, OppSummary[]>;
+  clubNames: Record<string, OppSummary | null>;
+};
+
+/** Which of the given emails/domains/club names already exist (any stage). */
+export async function findDuplicates(q: DuplicateQuery): Promise<DuplicateResult> {
+  const idx = await buildOppIndex();
+  const out: DuplicateResult = { emails: {}, domains: {}, clubNames: {} };
+  for (const raw of q.emails ?? []) out.emails[raw] = idx.byEmail.get(normEmail(raw)) ?? null;
+  for (const raw of q.domains ?? []) out.domains[raw] = idx.byDomain.get(normDomain(raw)) ?? [];
+  for (const raw of q.clubNames ?? []) out.clubNames[raw] = idx.byClubName.get(normName(raw)) ?? null;
+  return out;
+}
+
+export type BulkCreateResult = {
+  created: Opportunity[];
+  skipped: { index: number; clubName: string | null; reason: string; existing: OppSummary | null }[];
+  summary: { requested: number; created: number; skipped: number };
+};
+
+/**
+ * Create many opportunities in one call, skipping duplicates by default —
+ * matched against existing fichas (by exact email, custom domain or club name)
+ * and against earlier items in the same batch.
+ */
+export async function bulkCreateOpportunities(
+  inputs: CreateOpportunityInput[],
+  opts: { skipDuplicates?: boolean },
+  author: Author,
+): Promise<BulkCreateResult> {
+  const skipDuplicates = opts.skipDuplicates !== false; // default true
+  const idx = await buildOppIndex();
+  const created: Opportunity[] = [];
+  const skipped: BulkCreateResult["skipped"] = [];
+  const seenEmails = new Set<string>();
+  const seenDomains = new Set<string>();
+  const seenNames = new Set<string>();
+
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i];
+    const emails = (input.contacts ?? []).map((c) => normEmail(c.email)).filter(Boolean);
+    const clubName = input.clubName ? normName(input.clubName) : null;
+    const domains = [
+      ...emails.map((e) => e.split("@")[1] ?? ""),
+      hostFromUrl(input.website) ?? "",
+    ].filter((d) => d && !FREE_EMAIL_DOMAINS.has(d));
+
+    let reason: string | null = null;
+    let existing: OppSummary | null = null;
+    for (const e of emails) {
+      if (idx.byEmail.has(e)) { reason = `email ${e} already exists`; existing = idx.byEmail.get(e) ?? null; break; }
+    }
+    if (!reason && clubName && idx.byClubName.has(clubName)) {
+      reason = "club name already exists";
+      existing = idx.byClubName.get(clubName) ?? null;
+    }
+    if (!reason) for (const d of domains) {
+      if (idx.byDomain.has(d)) { reason = `domain ${d} already exists`; existing = idx.byDomain.get(d)?.[0] ?? null; break; }
+    }
+    if (!reason) for (const e of emails) if (seenEmails.has(e)) { reason = `duplicate email ${e} within this batch`; break; }
+    if (!reason && clubName && seenNames.has(clubName)) reason = "duplicate club name within this batch";
+    if (!reason) for (const d of domains) if (seenDomains.has(d)) { reason = `duplicate domain ${d} within this batch`; break; }
+
+    if (reason && skipDuplicates) {
+      skipped.push({ index: i, clubName: input.clubName ?? null, reason, existing });
+      continue;
+    }
+
+    const opp = await createOpportunity(input, author);
+    created.push(opp);
+    for (const e of emails) seenEmails.add(e);
+    for (const d of domains) seenDomains.add(d);
+    if (clubName) seenNames.add(clubName);
+  }
+
+  return { created, skipped, summary: { requested: inputs.length, created: created.length, skipped: skipped.length } };
+}
+
 export async function updateOpportunity(
   id: string,
   input: UpdateOpportunityInput,
@@ -458,6 +608,94 @@ export async function sendDraft(id: string, draftId: string, author: Author): Pr
   return serializeDraft(draftId, (await draftRef.get()).data() ?? {});
 }
 
+export type CampaignSendInput = { subject: string; body: string; dedupeKey?: string | null };
+export type CampaignSendResult = {
+  sent: boolean;
+  alreadySent: boolean;
+  opportunity: Opportunity | null;
+  messageId: string | null;
+  to: string[];
+};
+
+/**
+ * Autonomous campaign send (bot). Sends a predefined first-contact / bump message
+ * as the mailbox, WITHOUT human approval. Server-enforced guards:
+ *  - Once a club has replied (emailsReceived > 0), auto-send is refused — those
+ *    follow-up replies must be authorized by a human (create a draft instead).
+ *  - do-not-contact / customer fichas are refused.
+ *  - A bounced ficha is refused (the address is bad).
+ *  - Idempotent on dedupeKey: the same campaign step is never sent twice.
+ */
+export async function sendCampaignMessage(
+  id: string,
+  input: CampaignSendInput,
+  author: Author,
+): Promise<CampaignSendResult> {
+  const ref = adminDb.collection(COLLECTION).doc(id);
+  const detail = await getOpportunity(id);
+  if (!detail) return { sent: false, alreadySent: false, opportunity: null, messageId: null, to: [] };
+
+  if (detail.emailsReceived > 0) {
+    throw new GmailError(409, "This club has replied; create a draft for human review instead of auto-sending");
+  }
+  if (detail.contacts.some((c) => c.doNotContact || c.isCustomer)) {
+    throw new GmailError(409, "Opportunity is marked do-not-contact or customer; cannot auto-send");
+  }
+  if (detail.hasBounce) {
+    throw new GmailError(422, "This opportunity has a bounced message; fix the address before sending");
+  }
+
+  if (input.dedupeKey) {
+    const dup = await ref.collection("messages").where("botSendKey", "==", input.dedupeKey).limit(1).get();
+    if (!dup.empty) {
+      const m = dup.docs[0].data();
+      return {
+        sent: false,
+        alreadySent: true,
+        opportunity: detail,
+        messageId: (m.gmailMessageId as string | null) ?? dup.docs[0].id,
+        to: (m.to as string[] | undefined) ?? [],
+      };
+    }
+  }
+
+  const sent = await sendCampaign(detail, { subject: input.subject, body: input.body });
+  const when = Timestamp.now();
+  await ref.collection("messages").add({
+    gmailMessageId: sent.id,
+    rfcMessageId: null,
+    threadId: sent.threadId,
+    direction: "out",
+    from: process.env.GMAIL_DELEGATED_USER ?? null,
+    to: sent.to,
+    cc: [],
+    subject: input.subject,
+    body: input.body,
+    snippet: null,
+    sentAt: when,
+    isBounce: false,
+    isAutoResponder: false,
+    botSendKey: input.dedupeKey ?? null,
+  });
+  if (!detail.threadIds.includes(sent.threadId)) {
+    await ref.update({ threadIds: FieldValue.arrayUnion(sent.threadId) });
+  }
+  await logActivity(ref, "draft_sent", author, {
+    gmailMessageId: sent.id,
+    to: sent.to,
+    campaign: true,
+    dedupeKey: input.dedupeKey ?? null,
+  });
+  await recompute(ref);
+  // Once actually sent, it's no longer "Nuevos sin enviar".
+  if (detail.stage === "new") {
+    await ref.update({ stage: "cold", stageSetManually: false, stageSetBy: author });
+    await logActivity(ref, "stage_change", author, { from: "new", to: "cold", reason: "campaign sent" });
+  }
+  const fresh = await getOpportunity(id);
+  return { sent: true, alreadySent: false, opportunity: fresh, messageId: sent.id, to: sent.to };
+}
+
 export async function addNote(id: string, text: string, author: Author): Promise<Activity | null> {
   const ref = adminDb.collection(COLLECTION).doc(id);
   if (!(await ref.get()).exists) return null;
@@ -520,6 +758,7 @@ export async function listOpportunities(filters: OpportunityFilters = {}): Promi
   if (filters.stage) rows = rows.filter((o) => o.stage === filters.stage);
   if (filters.awaiting) rows = rows.filter((o) => o.awaitingUs);
   if (filters.hasDraft) rows = rows.filter((o) => o.pendingDraftsCount > 0);
+  if (filters.bounced) rows = rows.filter((o) => o.hasBounce);
   if (filters.overdue) {
     const now = Date.now() / 1000;
     rows = rows.filter((o) => o.nextFollowupAt != null && o.nextFollowupAt.seconds <= now);

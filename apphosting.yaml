@@ -65,6 +65,16 @@ env:
     availability:
       - RUNTIME
 
+  # Kill-switch for the bot's AUTONOMOUS campaign sending (POST .../[id]/send).
+  # OFF by default: the bot can only draft until this is "true". First-contact /
+  # bump campaign mails send without approval; once a club replies the server
+  # refuses auto-send and the bot must draft for human review. Flip to "true"
+  # here (not a secret) to go live.
+  - variable: PROSPECTING_BOT_SEND_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+
   # Prospecting Gmail (read + send). The site acts as this mailbox via a service
   # account with domain-wide delegation. GMAIL_SA_KEY is the SA JSON secret:
   #   firebase apphosting:secrets:set GMAIL_SA_KEY
