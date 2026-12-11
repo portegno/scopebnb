@@ -4,12 +4,13 @@ import type { Opportunity } from "@/lib/prospecting/types";
 import { clubTitle, daysSince, fmtDateTime, isOverdue, primaryContact } from "./format";
 
 /** A pill-style badge used for the small card flags. */
-function Flag({ tone, title, children }: { tone: "amber" | "rose" | "slate" | "sky"; title?: string; children: React.ReactNode }) {
+function Flag({ tone, title, children }: { tone: "amber" | "rose" | "slate" | "sky" | "emerald"; title?: string; children: React.ReactNode }) {
   const tones = {
     amber: "bg-amber-100 text-amber-700",
     rose: "bg-rose-100 text-rose-700",
     slate: "bg-slate-200 text-slate-600",
     sky: "bg-sky-100 text-sky-700",
+    emerald: "bg-emerald-100 text-emerald-700",
   } as const;
   return (
     <span title={title} className={`rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${tones[tone]}`}>
@@ -66,6 +67,8 @@ export function OpportunityCard({
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {opp.awaitingUs ? (
           <Flag tone="amber" title="They replied and we haven't responded">Waiting for response</Flag>
+        ) : opp.emailsReceived > 0 ? (
+          <Flag tone="emerald" title="The club has replied (active conversation)">In conversation</Flag>
         ) : opp.lastMessageDirection === "out" ? (
           <span className="text-[10px] uppercase tracking-wider text-slate-400">awaiting their reply</span>
         ) : null}

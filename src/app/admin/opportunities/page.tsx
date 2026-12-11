@@ -77,6 +77,7 @@ export default function AdminOpportunities() {
 
   const [search, setSearch] = useState("");
   const [fAwaiting, setFAwaiting] = useState(false);
+  const [fConvo, setFConvo] = useState(false);
   const [fDraft, setFDraft] = useState(false);
   const [fBounced, setFBounced] = useState(false);
 
@@ -130,6 +131,7 @@ export default function AdminOpportunities() {
     const q = search.trim().toLowerCase();
     return opps.filter((o) => {
       if (fAwaiting && !o.awaitingUs) return false;
+      if (fConvo && o.emailsReceived === 0) return false;
       if (fDraft && o.pendingDraftsCount === 0) return false;
       if (fBounced && !o.hasBounce) return false;
       if (q) {
@@ -138,10 +140,10 @@ export default function AdminOpportunities() {
       }
       return true;
     });
-  }, [opps, search, fAwaiting, fDraft, fBounced]);
+  }, [opps, search, fAwaiting, fConvo, fDraft, fBounced]);
 
   // A search term or any filter chip reveals archived cards; the pristine board hides them.
-  const hasFilter = search.trim() !== "" || fAwaiting || fDraft || fBounced;
+  const hasFilter = search.trim() !== "" || fAwaiting || fConvo || fDraft || fBounced;
 
   const byColumn = useMemo(() => {
     const map: Record<string, Opportunity[]> = { sent_today: [], no_chance: [], cold: [], likely: [], won: [] };
@@ -271,6 +273,7 @@ export default function AdminOpportunities() {
               className={`${ctrl} w-60`}
             />
             <FilterChip on={fAwaiting} onClick={() => setFAwaiting((v) => !v)}>Waiting for response</FilterChip>
+            <FilterChip on={fConvo} onClick={() => setFConvo((v) => !v)}>In conversation</FilterChip>
             <FilterChip on={fDraft} onClick={() => setFDraft((v) => !v)}>With draft</FilterChip>
             <FilterChip on={fBounced} onClick={() => setFBounced((v) => !v)}>Bounced</FilterChip>
             <span className="text-xs text-slate-400">{filtered.length} of {opps.length}</span>
@@ -408,6 +411,7 @@ function ListView({ opps, onOpen }: { opps: Opportunity[]; onOpen: (o: Opportuni
               <td className="px-3 py-2.5 align-top">
                 <div className="flex flex-wrap gap-1">
                   {o.awaitingUs && <span className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700">Waiting for response</span>}
+                  {!o.awaitingUs && o.emailsReceived > 0 && <span className="rounded-[4px] bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-700">In conversation</span>}
                   {o.pendingDraftsCount > 0 && <span className="rounded-[4px] bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-700">{o.pendingDraftsCount} unsent</span>}
                   {o.hasBounce && <span className="rounded-[4px] bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-700">bounced</span>}
                 </div>
