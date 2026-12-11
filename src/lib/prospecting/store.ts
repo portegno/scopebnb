@@ -468,6 +468,26 @@ export type IncomingMessage = {
 };
 
 /** Upsert thread messages (by gmailMessageId) and recompute denormalized fields. */
+/**
+ * Auto-archive to "No chance" when a message bounced and no human ever replied,
+ * unless a human pinned the stage by hand. This applies suggestStage's bounce
+ * rule for real (the rest of the engine only suggests). Won is never demoted.
+ */
+async function autoCloseBounced(ref: DocumentReference, author: Author): Promise<void> {
+  const d = (await ref.get()).data();
+  if (!d) return;
+  const stage = d.stage as Stage;
+  if (!d.hasBounce || (d.emailsReceived ?? 0) > 0 || d.stageSetManually) return;
+  if (stage === "no_chance" || stage === "won") return;
+  await ref.update({ stage: "no_chance", stageSetBy: author });
+  await logActivity(ref, "stage_change", author, {
+    from: stage,
+    to: "no_chance",
+    reason: "bounced — no human reply",
+    auto: true,
+  });
+}
+
 export async function syncMessages(
   id: string,
   messages: IncomingMessage[],
@@ -511,6 +531,7 @@ export async function syncMessages(
   }
 
   await recompute(ref);
+  await autoCloseBounced(ref, author);
   await logActivity(ref, "sync", author, { received: messages.length, added });
   return getOpportunity(id);
 }
