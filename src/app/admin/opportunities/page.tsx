@@ -27,6 +27,9 @@ const ARCHIVE_AFTER_DAYS = 31;
  * hidden from the board, but still found by the search box or a filter chip.
  */
 function isArchived(o: Opportunity): boolean {
+  // A dead bounce (bounced, no human reply) is archived straight away — off the
+  // board, out of the No chance column, still found by search.
+  if (o.hasBounce && o.emailsReceived === 0) return true;
   if (o.stage !== "cold" && o.stage !== "no_chance") return false;
   const d = daysSince(o);
   return d === null || d > ARCHIVE_AFTER_DAYS;
