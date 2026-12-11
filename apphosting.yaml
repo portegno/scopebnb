@@ -71,7 +71,7 @@ env:
   # refuses auto-send and the bot must draft for human review. Flip to "true"
   # here (not a secret) to go live.
   - variable: PROSPECTING_BOT_SEND_ENABLED
-    value: "false"
+    value: "true"
     availability:
       - RUNTIME
 
